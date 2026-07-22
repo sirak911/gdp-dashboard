@@ -1,0 +1,128 @@
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+import datetime
+
+# Configuración de la página
+st.set_page_config(page_title="Monitoreo Eléctrico de Planta", layout="wide")
+st.title("⚡ Panel de Control de Parámetros Eléctricos")
+
+# --- VARIABLES Y LÍMITES ---
+LIMITE_PLANTA = 3000
+max_historico_trafo1 = 2200
+max_historico_trafo2 = 1500
+
+# Valores actuales en tiempo real
+consumo_trafo1 = 1701
+consumo_trafo2 = 700
+consumo_general = consumo_trafo1 + consumo_trafo2
+margen_disponible = LIMITE_PLANTA - consumo_general
+
+# --- SIMULACIÓN DE DATOS EN EL TIEMPO (Historial de las últimas 6 horas) ---
+ahora = datetime.datetime.now()
+horas = [(ahora - datetime.timedelta(hours=i)).strftime("%H:%M") for i in range(5, -1, -1)]
+
+# Historial de consumos (el último dato coincide con el actual)
+datos_tiempo = {
+    "Hora": horas,
+    "Transformador 1 (kW)": [1500, 1620, 1580, 1690, 1650, consumo_trafo1],
+    "Transformador 2 (kW)": [620, 650, 710, 680, 720, consumo_trafo2]
+}
+df = pd.DataFrame(datos_tiempo)
+df["Consumo General (kW)"] = df["Transformador 1 (kW)"] + df["Transformador 2 (kW)"]
+
+# --- SECCIÓN 1: INDICADORES CLAVE (KPIs) ---
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    if consumo_general > LIMITE_PLANTA:
+        st.error(f"🚨 **Consumo General:** {consumo_general:,} kW / {LIMITE_PLANTA:,} kW")
+    else:
+        st.metric(label="Consumo General Planta", value=f"{consumo_general:,} kW", delta=f"Disponible: {margen_disponible} kW")
+
+with col2:
+    st.metric(label="Consumo Actual Trafo 1", value=f"{consumo_trafo1:,} kW", delta=f"Máx Histórico: {max_historico_trafo1} kW", delta_color="inverse")
+
+with col3:
+    st.metric(label="Consumo Actual Trafo 2", value=f"{consumo_trafo2:,} kW", delta=f"Máx Histórico: {max_historico_trafo2} kW", delta_color="inverse")
+
+st.markdown("---")
+
+# --- SECCIÓN 2: GRÁFICOS VISUALES ---
+col_graf1, col_graf2 = st.columns([1, 2]) # El gráfico de tiempo es más ancho para mejor lectura
+
+with col_graf1:
+    st.subheader("Estado de Carga General")
+    fig_general = go.Figure(go.Indicator(
+        mode = "gauge+number",
+        value = consumo_general,
+        gauge = {
+            'axis': {'range': [None, 3500]},
+            'bar': {'color': "darkblue"},
+            'steps': [
+                {'range':, 'color': 'rgba(0, 255, 0, 0.1)'},
+                {'range':, 'color': 'rgba(255, 165, 0, 0.1)'},
+                {'range':, 'color': 'rgba(255, 0, 0, 0.1)'}
+            ],
+            'threshold': {
+                'line': {'color': "red", 'width': 4},
+                'value': LIMITE_PLANTA
+            }
+        }
+    ))
+    fig_general.update_layout(height=320, margin=dict(l=20, r=20, t=30, b=20))
+    st.plotly_chart(fig_general, use_container_width=True)
+
+with col_graf2:
+    st.subheader("Tendencia de Consumo en el Tiempo (kW)")
+    
+    fig_lineas = go.Figure()
+    
+    # Línea con puntos para Transformador 1
+    fig_lineas.add_trace(go.Scatter(
+        x=df["Hora"], 
+        y=df["Transformador 1 (kW)"],
+        mode='lines+markers',
+        name='Transformador 1',
+        line=dict(color='#1f77b4', width=3),
+        marker=dict(size=8)
+    ))
+    
+    # Línea con puntos para Transformador 2
+    fig_lineas.add_trace(go.Scatter(
+        x=df["Hora"], 
+        y=df["Transformador 2 (kW)"],
+        mode='lines+markers',
+        name='Transformador 2',
+        line=dict(color='#ff7f0e', width=3),
+        marker=dict(size=8)
+    ))
+    
+    # Línea de Consumo General Total
+    fig_lineas.add_trace(go.Scatter(
+        x=df["Hora"], 
+        y=df["Consumo General (kW)"],
+        mode='lines+markers',
+        name='Total Planta',
+        line=dict(color='#2ca02c', width=4, dash='dash'),
+        marker=dict(size=8)
+    ))
+
+    # Línea de referencia fija para el límite máximo de planta (3000 kW)
+    fig_lineas.add_trace(go.Scatter(
+        x=df["Hora"],
+        y=[LIMITE_PLANTA] * len(df),
+        mode='lines',
+        name='Límite Máx Planta (3000 kW)',
+        line=dict(color='red', width=2, width=2, dash='dot')
+    ))
+
+    fig_lineas.update_layout(
+        xaxis_title="Hora de Registro",
+        yaxis_title="Potencia Activa (kW)",
+        hovermode="x unified",
+        height=320,
+        margin=dict(l=20, r=20, t=10, b=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+    )
+    st.plotly_chart(fig_lineas, use_container_width=True)
